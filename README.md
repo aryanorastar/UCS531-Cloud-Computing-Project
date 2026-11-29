@@ -6,6 +6,8 @@ Upload a research paper, watch AWS index it, then ask questions. Answers are gen
 
 **AWS services:** API Gateway (IAM auth) · six Lambda functions · S3 · Textract with a pypdf fallback · DynamoDB + Streams · SQS · Bedrock (Titan Text Embeddings V2, Nova 2 Lite) · CloudWatch · all declared in one AWS SAM template. Private repository: [aryanorastar/UCS531-Cloud-Computing-Project](https://github.com/aryanorastar/UCS531-Cloud-Computing-Project). Course: UCS531 Cloud Computing.
 
+**Showcase page:** [`showcase/index.html`](showcase/index.html) is a single-file project page: a hero animation of page → 256-d vector → cosine top-5 → cited passage, frames from the 28 Nov live run, a scroll-driven architecture with each service's settings, and one real answer broken down by timing and evidence. Open it in a browser; it needs no server.
+
 ## Run the demo
 
 ```sh

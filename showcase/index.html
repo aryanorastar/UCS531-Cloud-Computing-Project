@@ -1,0 +1,1242 @@
+<title>Folio</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Folio: a serverless RAG app on AWS that answers questions about a research paper and highlights the exact passage it cites.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&display=swap">
+<style>
+/* Layout: one long scroll story. Hero thesis + generative canvas, then the real run, the pipeline, one answer taken apart, the numbers, the decisions. Tokens come from Folio's DESIGN.md (ink + signal amber, editorial serif, telemetry mono). */
+:root {
+  color-scheme: dark;
+  --bg: #08090b;
+  --panel: #0f1114;
+  --panel-2: #15181c;
+  --line: #20242a;
+  --line-2: #2c3138;
+  --fg: #ede9e2;
+  --muted: #9ba1a9;
+  --faint: #6c727b;
+  --signal: #ff9f43;
+  --signal-text: #ffb46b;
+  --signal-ink: #1a0e02;
+  --signal-wash: rgba(255, 159, 67, 0.18);
+  --ready: #5fe3a6;
+  --k-client: #c7ccd3;
+  --k-network: #b48cff;
+  --k-compute: #ff9f43;
+  --k-storage: #5fe3a6;
+  --k-database: #7d9bff;
+  --k-integration: #ff6fae;
+  --k-ai: #34e0d0;
+  --frame: #08090b;
+  --shadow: 0 40px 90px -40px rgba(0, 0, 0, 0.85);
+  --f-display: "Newsreader", "Iowan Old Style", Charter, Georgia, serif;
+  --f-ui: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --f-mono: "Geist Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f3f0e9; --panel: #fbfaf6; --panel-2: #ebe7de; --line: #dcd6ca; --line-2: #c9c2b4;
+    --fg: #1b1916; --muted: #5b564e; --faint: #857f73;
+    --signal: #d36a07; --signal-text: #a64f00; --signal-ink: #ffffff; --signal-wash: rgba(211, 106, 7, 0.16);
+    --ready: #1d8a56;
+    --k-client: #555c66; --k-network: #7448d1; --k-compute: #c4650a; --k-storage: #1d8a56; --k-database: #3c5ccc; --k-integration: #c23577; --k-ai: #0d8a82;
+    --shadow: 0 40px 80px -45px rgba(60, 45, 20, 0.45);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f0e9; --panel: #fbfaf6; --panel-2: #ebe7de; --line: #dcd6ca; --line-2: #c9c2b4;
+  --fg: #1b1916; --muted: #5b564e; --faint: #857f73;
+  --signal: #d36a07; --signal-text: #a64f00; --signal-ink: #ffffff; --signal-wash: rgba(211, 106, 7, 0.16);
+  --ready: #1d8a56;
+  --k-client: #555c66; --k-network: #7448d1; --k-compute: #c4650a; --k-storage: #1d8a56; --k-database: #3c5ccc; --k-integration: #c23577; --k-ai: #0d8a82;
+  --shadow: 0 40px 80px -45px rgba(60, 45, 20, 0.45);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 400 17px/1.6 var(--f-ui);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  overflow-x: clip;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--signal); outline-offset: 3px; border-radius: 6px; }
+.wrap {
+  width: 100%; max-width: 1240px; margin-inline: auto;
+  padding-left: max(clamp(16px, 4vw, 40px), env(safe-area-inset-left, 0px));
+  padding-right: max(clamp(16px, 4vw, 40px), env(safe-area-inset-right, 0px));
+}
+.mono { font-family: var(--f-mono); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Nav */
+.nav {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 9;
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid var(--line);
+}
+.nav .wrap { display: flex; align-items: center; gap: 20px; height: 60px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font: 600 16px var(--f-ui); letter-spacing: -0.01em; }
+.brand-mark { width: 26px; height: 26px; border-radius: 7px; background: var(--signal); display: grid; place-items: center; flex: none; }
+.brand-mark svg { width: 15px; height: 15px; fill: none; stroke: var(--signal-ink); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.brand small { font: 500 11px var(--f-mono); color: var(--faint); letter-spacing: 0.08em; }
+.nav-links { display: flex; gap: 2px; margin-left: auto; }
+.nav-links a { font: 500 13.5px var(--f-ui); color: var(--muted); text-decoration: none; padding: 6px 11px; border-radius: 8px; transition: color 0.2s, background 0.2s; }
+.nav-links a:hover, .nav-links a.is-current { color: var(--fg); background: var(--panel-2); }
+.nav-cta { display: none; margin-left: auto; font: 600 13px var(--f-ui); text-decoration: none; color: var(--signal-text); }
+@media (max-width: 860px) { .nav-links { display: none; } .nav-cta { display: inline-flex; } .brand small { display: none; } }
+
+/* Shared type */
+.eyebrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font: 500 12px/1.4 var(--f-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.kicker { font: 500 12px/1.4 var(--f-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--signal-text); margin: 0; }
+h1, h2, h3 { text-wrap: balance; }
+h2 { font: 500 clamp(2rem, 3.8vw, 3.15rem)/1.06 var(--f-display); letter-spacing: -0.02em; margin: 0; }
+.sec { padding-block: clamp(72px, 9vw, 128px); scroll-margin-top: 60px; border-top: 1px solid var(--line); }
+.sec-head { display: grid; gap: 14px; max-width: 780px; margin-bottom: clamp(32px, 4vw, 48px); }
+.sec-head p.lede { margin: 0; color: var(--muted); font-size: clamp(1rem, 1.3vw, 1.12rem); max-width: 62ch; }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 9px; height: 46px; padding: 0 20px; border-radius: 11px;
+  font: 600 14.5px var(--f-ui); text-decoration: none; color: var(--fg); background: transparent;
+  border: 1px solid var(--line-2); cursor: pointer; transition: transform 0.15s, background 0.2s, border-color 0.2s;
+}
+.btn:hover { border-color: var(--fg); }
+.btn:active { transform: translateY(1px); }
+.btn-primary { background: var(--signal); border-color: transparent; color: var(--signal-ink); }
+.btn-primary:hover { border-color: transparent; background: color-mix(in srgb, var(--signal) 88%, var(--fg)); }
+.btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Hero */
+.hero { padding-block: clamp(40px, 6vw, 84px) clamp(56px, 7vw, 96px); }
+.hero .wrap { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); gap: clamp(28px, 4vw, 64px); align-items: center; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ready); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ready) 22%, transparent); flex: none; }
+.hero h1 { font: 500 clamp(2.9rem, 6.4vw, 5.5rem)/0.98 var(--f-display); letter-spacing: -0.03em; margin: 22px 0 0; }
+.hero h1 em { font-style: italic; color: var(--signal-text); }
+.hero .lede { font-size: clamp(1.05rem, 1.35vw, 1.18rem); color: var(--muted); max-width: 54ch; margin: 24px 0 0; }
+.cta-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 32px; }
+.hero-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 44px 0 0; border-top: 1px solid var(--line); }
+.hero-stats div { padding: 16px 14px 0 0; min-width: 0; }
+.hero-stats dt { font: 500 clamp(1.4rem, 2.2vw, 1.85rem)/1.1 var(--f-mono); font-variant-numeric: tabular-nums; color: var(--fg); }
+.hero-stats dd { margin: 6px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.hero-fig { margin: 0; display: grid; gap: 14px; min-width: 0; }
+.canvas-box { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 620px; }
+.canvas-box canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.phases { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.phases li { font: 500 11.5px/1.35 var(--f-mono); color: var(--faint); padding-top: 9px; border-top: 2px solid var(--line); transition: color 0.4s, border-color 0.4s; }
+.phases li.is-on { color: var(--fg); border-top-color: var(--signal); }
+.hero-fig figcaption { font-size: 12.5px; color: var(--faint); }
+@media (max-width: 900px) {
+  .hero .wrap { grid-template-columns: 1fr; }
+  .canvas-box { max-height: 460px; aspect-ratio: 1 / 0.9; }
+}
+@media (max-width: 560px) {
+  .hero-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .phases { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Film */
+.film { border: 1px solid var(--line-2); border-radius: 16px; background: var(--panel); box-shadow: var(--shadow); overflow: hidden; }
+.film-bar { display: flex; align-items: center; gap: 14px; height: 42px; padding-inline: 14px; border-bottom: 1px solid var(--line); font: 500 12px var(--f-mono); color: var(--muted); }
+.dots { display: flex; gap: 7px; }
+.dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-2); display: block; }
+.url { flex: 1; max-width: 360px; margin-inline: auto; height: 26px; border-radius: 8px; background: var(--panel-2); display: flex; align-items: center; justify-content: center; gap: 7px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.url svg { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.6; flex: none; }
+.rec { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+.screen { position: relative; aspect-ratio: 2940 / 1840; background: var(--frame); overflow: hidden; }
+.screen img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.8s ease; transform-origin: var(--fx, 50%) var(--fy, 50%); will-change: transform, opacity; }
+.screen img.is-on { opacity: 1; }
+.screen img.kb { animation: kb var(--dur, 6400ms) cubic-bezier(0.45, 0.05, 0.3, 1) forwards; }
+@keyframes kb { from { transform: scale(1); } to { transform: scale(var(--z, 1.1)); } }
+.film-foot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; padding: 18px 20px; border-top: 1px solid var(--line); }
+.play { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--fg); display: grid; place-items: center; cursor: pointer; }
+.play svg { width: 16px; height: 16px; fill: currentColor; }
+.film-text { min-width: 0; }
+.film-text strong { display: block; font: 500 1.25rem/1.25 var(--f-display); }
+.film-text span { display: block; color: var(--muted); font-size: 14.5px; margin-top: 3px; }
+.chapters { display: grid; grid-template-columns: repeat(7, minmax(118px, 1fr)); overflow-x: auto; border-top: 1px solid var(--line); scrollbar-width: thin; }
+.chap { appearance: none; background: none; border: 0; border-right: 1px solid var(--line); color: var(--muted); text-align: left; padding: 12px 14px 14px; cursor: pointer; font: inherit; position: relative; min-width: 0; }
+.chap:last-child { border-right: 0; }
+.chap b { display: block; font: 500 11px var(--f-mono); color: var(--faint); letter-spacing: 0.06em; }
+.chap span { display: block; font: 500 13.5px/1.3 var(--f-ui); margin-top: 3px; }
+.chap .bar { position: absolute; left: 0; right: 0; top: 0; height: 2px; background: transparent; }
+.chap .bar i { position: absolute; inset: 0; background: var(--signal); transform: scaleX(0); transform-origin: left; display: block; }
+.chap:hover { color: var(--fg); background: var(--panel-2); }
+.chap[aria-current="true"] { color: var(--fg); background: var(--panel-2); }
+.chap[aria-current="true"] .bar i { transform: scaleX(1); }
+.chap.run .bar i { animation: fill var(--dur, 6400ms) linear forwards; }
+@keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.film-note { margin: 14px 0 0; font-size: 13px; color: var(--faint); }
+
+/* Architecture + steps */
+.arch-sticky { position: relative; z-index: 4; background: var(--bg); padding-block: 12px; }
+.arch-scroll { overflow-x: auto; scrollbar-width: thin; }
+.arch-inner { min-width: 980px; }
+.arch-inner svg { display: block; width: 100%; height: auto; }
+.arch-hint { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font: 500 12px var(--f-mono); color: var(--faint); margin-top: 6px; }
+@media (min-width: 901px) and (min-height: 700px) {
+  .arch-sticky { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 60px); border-bottom: 1px solid var(--line); }
+}
+.grp { fill: none; stroke: var(--line-2); stroke-dasharray: 3 5; }
+.grp-label { font: 500 10.5px var(--f-mono); letter-spacing: 0.12em; fill: var(--faint); }
+.lane-label { font: 500 11px var(--f-mono); letter-spacing: 0.1em; fill: var(--muted); }
+.e { fill: none; stroke: var(--line-2); stroke-width: 1.5; transition: stroke 0.3s; }
+.e.is-on { stroke: var(--signal); stroke-dasharray: 5 4; animation: march 0.7s linear infinite; }
+@keyframes march { to { stroke-dashoffset: -9; } }
+.ah path { fill: var(--line-2); }
+.ah-on path { fill: var(--signal); }
+.edge-label { font: 500 11.5px var(--f-mono); fill: var(--muted); transition: fill 0.3s; }
+.edge-label.is-on { fill: var(--signal-text); }
+.node { cursor: pointer; outline: none; }
+.n-box { fill: var(--panel); stroke: var(--line-2); stroke-width: 1; transition: stroke 0.3s, fill 0.3s; }
+.node:hover .n-box, .node:focus-visible .n-box { stroke: var(--fg); }
+.node.is-on .n-box { stroke: var(--signal); stroke-width: 1.6; fill: color-mix(in srgb, var(--signal) 10%, var(--panel)); }
+.node.is-sel .n-box { stroke: var(--fg); stroke-width: 1.8; }
+.n-title { font: 600 13px var(--f-ui); fill: var(--fg); }
+.n-sub { font: 400 10.5px var(--f-ui); fill: var(--muted); }
+.n-mono { font: 500 10px var(--f-mono); fill: var(--faint); }
+.n-icon { fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.n-icon .solid { fill: currentColor; stroke: none; }
+.ncard { position: absolute; z-index: 6; width: min(320px, calc(100% - 16px)); background: var(--panel); border: 1px solid var(--line-2); border-radius: 13px; box-shadow: var(--shadow); padding: 16px 16px 14px; font-size: 14px; line-height: 1.5; }
+.ncard-kind { font: 500 11px var(--f-mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+.ncard-kind i { width: 8px; height: 8px; border-radius: 2px; display: block; }
+.ncard h3 { font: 500 1.2rem/1.25 var(--f-display); margin: 6px 26px 6px 0; }
+.ncard p { margin: 0; color: var(--muted); }
+.ncard dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.ncard dt { color: var(--faint); }
+.ncard dd { margin: 0; font-family: var(--f-mono); font-size: 12px; overflow-wrap: anywhere; }
+.ncard-x { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.ncard-x:hover { background: var(--panel-2); color: var(--fg); }
+.ncard-x svg { width: 12px; height: 12px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; }
+
+.steps { margin-top: 12px; }
+.lane-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 44px 0 14px; }
+.lane-head h3 { font: 500 1.05rem var(--f-ui); margin: 0; letter-spacing: -0.01em; }
+.lane-head span { font: 500 12px var(--f-mono); color: var(--faint); }
+.step { display: grid; grid-template-columns: 52px minmax(0, 1fr) minmax(0, 230px); gap: 8px 24px; padding-block: 30px; border-top: 1px solid var(--line); transition: opacity 0.45s; align-content: center; }
+.steps.is-tracking .step { min-height: 36vh; }
+.steps.is-tracking .step:not(.is-on) { opacity: 0.42; }
+.step-n { font: 500 13px var(--f-mono); color: var(--faint); padding-top: 6px; }
+.step.is-on .step-n { color: var(--signal-text); }
+.step h4 { font: 500 clamp(1.35rem, 2vw, 1.7rem)/1.15 var(--f-display); margin: 0 0 10px; letter-spacing: -0.01em; }
+.step p { margin: 0; color: var(--muted); max-width: 60ch; }
+.step-stat { align-self: start; padding-top: 4px; }
+.step-stat b { display: block; font: 500 clamp(1.6rem, 2.4vw, 2.1rem)/1 var(--f-mono); font-variant-numeric: tabular-nums; font-weight: 500; }
+.step-stat span { display: block; margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+@media (max-width: 760px) {
+  .step { grid-template-columns: 34px minmax(0, 1fr); }
+  .step-stat { grid-column: 2; }
+}
+
+/* Answer */
+.band { background: var(--panel); }
+.band .qa, .band .evidence { background: var(--bg); }
+.answer-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 36px); align-items: start; }
+.qa, .evidence { border: 1px solid var(--line); border-radius: 16px; padding: clamp(20px, 3vw, 34px); min-width: 0; }
+.label { font: 500 11.5px var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); margin: 0 0 10px; }
+.q { font: 500 clamp(1.4rem, 2.3vw, 1.85rem)/1.2 var(--f-display); margin: 0 0 26px; letter-spacing: -0.01em; }
+.ans { font: 400 1.1rem/1.68 var(--f-display); padding-top: 22px; border-top: 1px solid var(--line); }
+.ans p { margin: 0 0 14px; }
+.ans ul { margin: 0 0 16px; padding-left: 1.2em; }
+.ans li { margin: 0 0 6px; }
+.ans li.sub { margin-left: 1.3em; list-style: circle; }
+.ans strong { font-weight: 600; }
+.cite { appearance: none; font: 600 11px/1 var(--f-mono); padding: 3px 6px; margin: 0 1px; border-radius: 5px; background: var(--signal-wash); color: var(--signal-text); border: 1px solid color-mix(in srgb, var(--signal) 45%, transparent); cursor: pointer; vertical-align: 2px; }
+.cite:hover { background: color-mix(in srgb, var(--signal) 30%, transparent); }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); font: 500 12px var(--f-mono); color: var(--faint); }
+.tbar { display: flex; height: 14px; gap: 3px; margin: 4px 0 12px; }
+.tbar i { display: block; height: 100%; border-radius: 3px; }
+.tlegend { list-style: none; margin: 0 0 30px; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.tlegend li { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.tlegend li i { width: 10px; height: 10px; border-radius: 3px; display: block; }
+.tlegend li span { color: var(--muted); }
+.tlegend li b { font: 500 13px var(--f-mono); font-variant-numeric: tabular-nums; }
+.tlegend li.total { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 2px; }
+.ranked { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.rk { border-radius: 10px; transition: background 0.3s; }
+.rk-row { display: grid; grid-template-columns: 74px minmax(0, 1fr) 52px; gap: 10px; align-items: center; width: 100%; padding: 7px 8px; background: none; border: 0; color: inherit; font: inherit; text-align: left; border-radius: 10px; }
+button.rk-row { cursor: pointer; }
+button.rk-row:hover { background: var(--panel-2); }
+.rk-id { font: 500 12px var(--f-mono); color: var(--muted); white-space: nowrap; }
+.rk-id em { font-style: normal; color: var(--fg); }
+.rk-bar { position: relative; height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.rk-bar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--faint); display: block; }
+.rk.is-cited .rk-bar i { background: var(--signal); }
+.rk.is-sent:not(.is-cited) .rk-bar i { background: var(--k-ai); opacity: 0.75; }
+.rk-score { font: 500 12px var(--f-mono); font-variant-numeric: tabular-nums; text-align: right; color: var(--muted); }
+.rk.is-out { opacity: 0.55; }
+.rk-tag { font: 600 9.5px var(--f-mono); letter-spacing: 0.06em; padding: 2px 5px; border-radius: 4px; margin-left: 6px; vertical-align: 1px; }
+.rk.is-cited .rk-tag { background: var(--signal-wash); color: var(--signal-text); }
+.rk.is-sent:not(.is-cited) .rk-tag { background: var(--panel-2); color: var(--muted); }
+.rk-ex { margin: 2px 8px 10px 92px; padding: 10px 12px; border-left: 2px solid var(--line-2); font: 400 0.98rem/1.55 var(--f-display); color: var(--muted); }
+.rk.is-cited .rk-ex { border-left-color: var(--signal); }
+.rk.flash { background: var(--signal-wash); }
+.axis { display: grid; grid-template-columns: 74px minmax(0, 1fr) 52px; gap: 10px; padding: 6px 8px 0; font: 500 10.5px var(--f-mono); color: var(--faint); }
+.axis div { display: flex; justify-content: space-between; }
+.legend-inline { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--muted); margin: 12px 0 0; }
+.legend-inline span { display: inline-flex; align-items: center; gap: 6px; }
+.legend-inline i { width: 10px; height: 10px; border-radius: 3px; display: block; }
+@media (max-width: 960px) { .answer-grid { grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .rk-ex { margin-left: 8px; } .rk-row, .axis { grid-template-columns: 64px minmax(0, 1fr) 46px; } }
+
+/* Numbers */
+.corpus { display: grid; gap: 18px; }
+.corpus-bar { display: flex; height: 54px; gap: 3px; border-radius: 10px; overflow: hidden; }
+.corpus-bar i { display: flex; align-items: center; padding-left: 10px; font: 600 12px var(--f-mono); color: var(--bg); white-space: nowrap; overflow: hidden; min-width: 3px; font-style: normal; }
+.papers { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--line); }
+.papers li { padding: 14px 16px 0 0; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.papers .sw { width: 22px; height: 4px; border-radius: 2px; display: block; }
+.papers b { font: 500 1.02rem/1.3 var(--f-display); }
+.papers span { font: 500 12.5px var(--f-mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: clamp(40px, 5vw, 64px); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.tile { padding: 26px 22px 26px 0; min-width: 0; }
+.tile + .tile { padding-left: 22px; border-left: 1px solid var(--line); }
+.tile b { display: block; font: 500 clamp(2.4rem, 4.5vw, 3.6rem)/1 var(--f-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; }
+.tile b small { font-size: 0.45em; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.tile > span { display: block; margin-top: 10px; font-size: 14px; color: var(--muted); }
+@media (max-width: 900px) {
+  .papers { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 14px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile:nth-child(3) { padding-left: 0; border-left: 0; }
+  .tile:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+
+/* Decisions */
+.dgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.dec { padding: 26px 22px 30px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.dec:not(:nth-child(4n+1)) { padding-left: 22px; border-left: 1px solid var(--line); }
+.dec-k { display: flex; align-items: center; gap: 8px; font: 500 11.5px var(--f-mono); letter-spacing: 0.06em; color: var(--muted); }
+.dec-k i { width: 8px; height: 8px; border-radius: 2px; display: block; flex: none; }
+.dec h3 { font: 500 1.3rem/1.2 var(--f-display); margin: 12px 0 10px; letter-spacing: -0.01em; }
+.dec p { margin: 0; font-size: 15px; color: var(--muted); }
+@media (max-width: 1040px) {
+  .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dec:not(:nth-child(4n+1)) { padding-left: 0; border-left: 0; }
+  .dec:nth-child(even) { padding-left: 22px; border-left: 1px solid var(--line); }
+}
+@media (max-width: 600px) {
+  .dgrid { grid-template-columns: 1fr; }
+  .dec:nth-child(even) { padding-left: 0; border-left: 0; }
+}
+
+/* Run it */
+.runs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; counter-reset: run; }
+.run { border: 1px solid var(--line); border-radius: 14px; padding: 20px; background: var(--panel); display: grid; gap: 12px; align-content: start; min-width: 0; }
+.run h3 { font: 500 1.15rem var(--f-display); margin: 0; }
+.run p { margin: 0; font-size: 14.5px; color: var(--muted); }
+.code { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.code pre { margin: 0; padding: 12px 44px 12px 14px; overflow-x: auto; font: 500 12.5px/1.6 var(--f-mono); color: var(--fg); }
+.copy { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; display: grid; place-items: center; }
+.copy:hover { color: var(--fg); }
+.copy svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.copy.ok { color: var(--ready); border-color: var(--ready); }
+@media (max-width: 900px) { .runs { grid-template-columns: 1fr; } }
+
+footer { border-top: 1px solid var(--line); padding-block: 36px 48px; color: var(--faint); font-size: 13.5px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="Folio, back to top">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.8 1.5h5.7l2.9 3v10H3.8z"/><path d="M9.5 1.5v3h2.9M5.9 8.1h4.4M5.9 10.5h4.4M5.9 12.9h2.4"/></svg></span>
+      Folio <small>UCS531</small>
+    </a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="#live-run">Live run</a>
+      <a href="#how">How it works</a>
+      <a href="#answer">One answer</a>
+      <a href="#numbers">Numbers</a>
+      <a href="#decisions">Decisions</a>
+      <a href="#run">Run it</a>
+    </nav>
+    <a class="nav-cta" href="#live-run">Watch the run</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <div>
+        <p class="eyebrow"><span class="live-dot" aria-hidden="true"></span>UCS531 Cloud Computing · live on AWS us-east-1</p>
+        <h1 id="hero-title">Ask a paper. See <em>the page</em> it answered from.</h1>
+        <p class="lede">Folio is a serverless RAG app on AWS. Sixteen components turn a PDF into 256-dimension vectors, and every answer comes back with the exact passage it cites, highlighted in the paper.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#live-run"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.8l8.5 5.2-8.5 5.2z" fill="currentColor" stroke="none"/></svg>Watch the live run</a>
+          <a class="btn" href="#how">How it works</a>
+        </div>
+        <dl class="hero-stats">
+          <div><dt>5</dt><dd>papers indexed live</dd></div>
+          <div><dt>888</dt><dd>chunks, each a 256-d vector</dd></div>
+          <div><dt>16</dt><dd>AWS components</dd></div>
+          <div><dt>47</dt><dd>automated tests</dd></div>
+        </dl>
+      </div>
+      <figure class="hero-fig">
+        <div class="canvas-box"><canvas id="hero-canvas" role="img" aria-label="Animation: lines of paper text break into particles, form a 16 by 16 grid standing for a 256-dimension vector, scatter into 38 chunk points ranked by cosine similarity to a question, then return to the page with the cited passages highlighted."></canvas></div>
+        <ol class="phases" id="phases">
+          <li>Text layer</li>
+          <li>256-d vector</li>
+          <li>Cosine top-5</li>
+          <li class="is-on">Cited passage</li>
+        </ol>
+        <figcaption>Text and cosine scores from a real question about <i>Attention Is All You Need</i>, asked on 28 Nov 2026.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="sec" id="live-run" aria-labelledby="run-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">The live run</p>
+        <h2 id="run-title">Frame by frame, against the real stack</h2>
+        <p class="lede">Captured on 28 Nov 2026 while Folio talked to the deployed <span class="mono">rag-pdf</span> stack in us-east-1. Every number in these frames came back from AWS.</p>
+      </div>
+      <div class="film" id="film">
+        <div class="film-bar">
+          <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="url"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2.5" y="5.2" width="7" height="5" rx="1"/><path d="M4 5.2V3.8a2 2 0 014 0v1.4"/></svg>127.0.0.1:8080</div>
+          <div class="rec"><span class="live-dot" aria-hidden="true"></span>Recorded 28 Nov</div>
+        </div>
+        <div class="screen">
+          <img class="is-on" src="assets/run-02-ready.webp" alt="Folio main view with the live architecture on top, the paper library, the GAN paper open in the reader and the ask panel." style="--fx:50%;--fy:20%;--z:1.14" decoding="async">
+          <img src="assets/run-03-ingest.webp" alt="Re-indexing: DynamoDB, λ embed and Titan V2 nodes lit while the chunk map shows 16 of 25 chunks embedded." style="--fx:74%;--fy:26%;--z:1.5" decoding="async" loading="lazy">
+          <img src="assets/run-04-asking.webp" alt="A question in flight: λ answer and Amazon SQS lit, the answer job waiting in the queue." style="--fx:66%;--fy:30%;--z:1.5" decoding="async" loading="lazy">
+          <img src="assets/run-05-answered.webp" alt="The answer with citations next to the PDF, where the cited passage is highlighted in amber." style="--fx:42%;--fy:74%;--z:1.6" decoding="async" loading="lazy">
+          <img src="assets/run-06-card.webp" alt="The Amazon SQS service card, listing visibility timeout, dead-letter queue and alarm settings." style="--fx:72%;--fy:46%;--z:1.55" decoding="async" loading="lazy">
+          <img src="assets/run-07-light.webp" alt="The same view in the paper-light theme." style="--fx:50%;--fy:42%;--z:1.1" decoding="async" loading="lazy">
+          <img src="assets/run-08-palette.webp" alt="The command palette open with the search text sqs, showing the Amazon SQS service result." style="--fx:50%;--fy:14%;--z:1.35" decoding="async" loading="lazy">
+        </div>
+        <div class="film-foot">
+          <button class="play" id="film-play" type="button" aria-label="Pause"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="2.5" width="3" height="11" rx="1"/><rect x="9.5" y="2.5" width="3" height="11" rx="1"/></svg></button>
+          <div class="film-text"><strong id="film-title">Library ready</strong><span id="film-cap">The library loads from the live API. Narration: every chunk now has a 256-d vector, indexed in 12 s, ready for questions.</span></div>
+        </div>
+        <div class="chapters" role="group" aria-label="Chapters">
+          <button class="chap" type="button" aria-current="true"><span class="bar"><i></i></span><b>01</b><span>Library ready</span></button>
+          <button class="chap" type="button" aria-current="false"><span class="bar"><i></i></span><b>02</b><span>Indexing</span></button>
+          <button class="chap" type="button" aria-current="false"><span class="bar"><i></i></span><b>03</b><span>Asking</span></button>
+          <button class="chap" type="button" aria-current="false"><span class="bar"><i></i></span><b>04</b><span>Answer</span></button>
+          <button class="chap" type="button" aria-current="false"><span class="bar"><i></i></span><b>05</b><span>Service card</span></button>
+          <button class="chap" type="button" aria-current="false"><span class="bar"><i></i></span><b>06</b><span>Light theme</span></button>
+          <button class="chap" type="button" aria-current="false"><span class="bar"><i></i></span><b>07</b><span>⌘K palette</span></button>
+        </div>
+      </div>
+      <p class="film-note">Still frames from one session, played in order. The app itself runs locally and signs every call to AWS.</p>
+    </div>
+  </section>
+
+  <section class="sec" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">How it works</p>
+        <h2 id="how-title">How a question travels</h2>
+        <p class="lede">Two lanes share one API. Indexing runs once per paper, asking runs once per question. As you scroll, the diagram lights the services doing the work. Select any service to read its real configuration.</p>
+      </div>
+    </div>
+    <div class="arch-sticky" id="arch-sticky">
+      <div class="wrap">
+        <div class="arch-scroll"><div class="arch-inner" id="arch"></div></div>
+        <div class="arch-hint"><span>Each arrow is an invocation, read left to right.</span><span>Select a service for its settings from template.yaml</span></div>
+      </div>
+      <div class="ncard" id="ncard" hidden role="dialog" aria-modal="false" aria-labelledby="ncard-title">
+        <button class="ncard-x" type="button" id="ncard-x" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg></button>
+        <div class="ncard-kind" id="ncard-kind"></div>
+        <h3 id="ncard-title"></h3>
+        <p id="ncard-body"></p>
+        <dl id="ncard-facts"></dl>
+      </div>
+    </div>
+    <div class="wrap">
+      <div class="steps" id="steps"></div>
+    </div>
+  </section>
+
+  <section class="sec band" id="answer" aria-labelledby="answer-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">One answer, taken apart</p>
+        <h2 id="answer-title">Every claim points at a page</h2>
+        <p class="lede">A real question and Nova 2 Lite's answer, exactly as the stack returned them on 28 Nov. Select a citation to see the passage behind it.</p>
+      </div>
+      <div class="answer-grid">
+        <article class="qa">
+          <p class="label">Question · Attention Is All You Need</p>
+          <p class="q" id="ans-q"></p>
+          <p class="label">Answer</p>
+          <div class="ans" id="ans-body"></div>
+          <div class="meta-row" id="ans-meta"></div>
+        </article>
+        <aside class="evidence" aria-label="Timing and retrieved evidence">
+          <p class="label">Where the 7.34 seconds went</p>
+          <div class="tbar" id="tbar" role="img"></div>
+          <ul class="tlegend" id="tlegend"></ul>
+          <p class="label">Retrieved chunks, ranked by cosine similarity</p>
+          <ol class="ranked" id="ranked"></ol>
+          <div class="axis" aria-hidden="true"><span></span><div><span>0</span><span>0.25</span><span>0.50</span><span>0.75</span></div><span></span></div>
+          <p class="legend-inline"><span><i style="background:var(--signal)"></i>cited in the answer</span><span><i style="background:var(--k-ai)"></i>sent to the model, not cited</span><span><i style="background:var(--faint)"></i>retrieved, not sent</span></p>
+        </aside>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="numbers" aria-labelledby="numbers-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">The numbers</p>
+        <h2 id="numbers-title">Five papers, 888 chunks, indexed live</h2>
+        <p class="lede">Chunk counts per paper as stored in DynamoDB. The survey alone is 144 pages and 719 chunks, and it still answered in about 12 seconds.</p>
+      </div>
+      <div class="corpus">
+        <div class="corpus-bar" id="corpus-bar" role="img" aria-label="888 chunks: Survey 719, BERT 54, ResNet 52, Attention 38, GAN 25."></div>
+        <ul class="papers" id="papers"></ul>
+      </div>
+      <div class="tiles">
+        <div class="tile"><b data-count="16">16</b><span>AWS components in one SAM template</span></div>
+        <div class="tile"><b data-count="47">47</b><span>automated tests, all passing</span></div>
+        <div class="tile"><b data-count="256">256</b><span>dimensions per Titan V2 vector</span></div>
+        <div class="tile"><b><span data-count="12">12</span><small>s</small></b><span>to index the 9-page GAN paper</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="decisions" aria-labelledby="decisions-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">Engineering decisions</p>
+        <h2 id="decisions-title">Choices that hold up in a viva</h2>
+        <p class="lede">Each one trades something. These are the trades and the reasons.</p>
+      </div>
+      <div class="dgrid" id="dgrid"></div>
+    </div>
+  </section>
+
+  <section class="sec" id="run" aria-labelledby="runit-title">
+    <div class="wrap">
+      <div class="sec-head">
+        <p class="kicker">Run it</p>
+        <h2 id="runit-title">Three commands from clone to cited answer</h2>
+        <p class="lede">Needs Python 3.12, the AWS SAM CLI and an AWS profile with Bedrock access to Titan Text Embeddings V2 and Nova 2 Lite.</p>
+      </div>
+      <div class="runs">
+        <div class="run">
+          <h3>Install</h3>
+          <p>Create the virtual environment and install the pinned dependencies.</p>
+          <div class="code"><pre id="c1">python3.12 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt</pre><button class="copy" type="button" data-copy="c1" aria-label="Copy install commands"><svg viewBox="0 0 16 16"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 009.5 2h-6A1.5 1.5 0 002 3.5v6A1.5 1.5 0 003.5 11H5"/></svg></button></div>
+        </div>
+        <div class="run">
+          <h3>Deploy the stack</h3>
+          <p>Build with SAM, deploy, and run the smoke test against the new API.</p>
+          <div class="code"><pre id="c2">sam build --region us-east-1
+.venv/bin/python -m scripts.deploy \
+  --profile my-aws-profile \
+  --region us-east-1 --smoke-test</pre><button class="copy" type="button" data-copy="c2" aria-label="Copy deploy commands"><svg viewBox="0 0 16 16"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 009.5 2h-6A1.5 1.5 0 002 3.5v6A1.5 1.5 0 003.5 11H5"/></svg></button></div>
+        </div>
+        <div class="run">
+          <h3>Open Folio</h3>
+          <p>Start the local signing server, then open 127.0.0.1:8080.</p>
+          <div class="code"><pre id="c3">.venv/bin/python -m demo_ui.server \
+  --profile my-aws-profile \
+  --api-url "$RAG_API_BASE_URL"</pre><button class="copy" type="button" data-copy="c3" aria-label="Copy run command"><svg viewBox="0 0 16 16"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 009.5 2h-6A1.5 1.5 0 002 3.5v6A1.5 1.5 0 003.5 11H5"/></svg></button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Folio · UCS531 Cloud Computing · AWS SAM, Lambda, S3, DynamoDB, SQS, Bedrock</span>
+    <span>Frames, timings and answer text from the live run on 28 Nov 2026</span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const reduceMQ = matchMedia("(prefers-reduced-motion: reduce)");
+  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const NS = "http://www.w3.org/2000/svg";
+  function h(tag, attrs = {}, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v == null) continue;
+      if (k === "text") node.textContent = v; else if (k === "style") node.setAttribute("style", v); else node.setAttribute(k, v);
+    }
+    for (const kid of kids) if (kid != null) node.append(kid);
+    return node;
+  }
+  function s(tag, attrs = {}, ...kids) {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) { if (v == null) continue; if (k === "text") node.textContent = v; else node.setAttribute(k, v); }
+    for (const kid of kids) if (kid != null) node.append(kid);
+    return node;
+  }
+  const onTheme = (fn) => {
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", fn);
+    new MutationObserver(fn).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
+  };
+
+  // ── Real data from the 28 Nov run (scratch capture of the answer job) ─────────────────────
+  const RUN = {
+    question: "How does self-attention work in the encoder and decoder?",
+    modelId: "us.amazon.nova-2-lite-v1:0",
+    jobId: "7eb4a5dc1ebe4583b6c4195b45666f42",
+    timings: { retrieve: 2308.5, queue: 4026.2, generate: 1002.2, total: 7339.5 },
+    answer: "Self-attention in the encoder and decoder functions differently due to structural and masking requirements:\n\nEncoder Self-Attention [S5]:\n- All encoder positions can attend to all positions in the previous encoder layer. \n- There is no masking applied because encoders can use full context.\n\nDecoder Self-Attention [S2][S5]:\n- Each decoder position can attend to all positions in the decoder **up to and including** that position.  \n- Masking is applied to prevent attending to subsequent positions, preserving the auto-regressive property. \n  - This is implemented by masking out illegal connections in the softmax input [S2][S5].\n\nIn summary, encoder self-attention uses full context while decoder self-attention uses masked self-attention to prevent future information leakage [S5].",
+    ranked: [[2, 0.691877, 5], [3, 0.657517, 8], [6, 0.632874, 15], [7, 0.603543, 17], [5, 0.574828, 12], [2, 0.525727, 4], [7, 0.482232, 18], [2, 0.43487, 6], [5, 0.420114, 11], [10, 0.415975, 27]],
+    sources: [
+      { id: "S1", page: 2, chunk: 5, score: 0.691877, text: "the cost of reduced effective resolution due to averaging attention-weighted positions, an effect we counteract with Multi-Head Attention as described in section 3.2. Self-attention, sometimes called intra-attention is an attention mechanism relating different positions of a single sequence in order to compute a representation of the sequence." },
+      { id: "S2", page: 3, chunk: 8, score: 0.657517, text: "also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions. This masking, combined with fact that the output embeddings are offset by one position, ensures that the predictions for position i can depend only on the known outputs at positions less than i." },
+      { id: "S3", page: 6, chunk: 15, score: 0.632874, text: "the positional encoding corresponds to a sinusoid." },
+      { id: "S4", page: 7, chunk: 17, score: 0.603543, text: "length n is smaller than the representation dimensionality d" },
+      { id: "S5", page: 5, chunk: 12, score: 0.574828, text: "ttention layers. In a self-attention layer all of the keys, values and queries come from the same place, in this case, the output of the previous layer in the encoder. Each position in the encoder can attend to all positions in the previous layer of the encoder." },
+    ],
+  };
+
+  // ── Hero: page → 256-d vector → cosine top-5 → cited passage ────────────────────────────
+  function hero() {
+    const cv = $("#hero-canvas");
+    const box = cv.parentElement;
+    const ctx = cv.getContext("2d");
+    const phaseEls = $$("#phases li");
+    const LOOP = 15500, START = 13000;
+    const PARAS = [
+      { id: "S1", t: "Self-attention, sometimes called intra-attention, is an attention mechanism relating different positions of a single sequence in order to compute a representation of the sequence." },
+      { id: "S5", t: "In a self-attention layer all of the keys, values and queries come from the same place, in this case, the output of the previous layer in the encoder. Each position in the encoder can attend to all positions in the previous layer of the encoder." },
+      { id: "S2", t: "We also modify the self-attention sub-layer in the decoder stack to prevent positions from attending to subsequent positions. This masking ensures that the predictions for position i can depend only on the known outputs at positions less than i." },
+    ];
+    const CITED = new Set(["S5", "S2"]);
+    const TOP = [[5, 0.692], [8, 0.658], [15, 0.633], [17, 0.604], [12, 0.575]];
+    let w = 0, hgt = 0, dpr = 1, N = 0;
+    let page, grid, scat, cur, delay, hot, col = {};
+    let pageRect, hlRects = [], cells = [], cellSize = 0, gx0 = 0, gy0 = 0, chunks = [], q = { x: 0, y: 0 };
+    let raf = 0, visible = false, clock0 = 0, lastPhase = -1, built = false;
+
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+    const rng = (seed) => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+
+    function colors() {
+      col = { fg: css("--fg"), faint: css("--faint"), line: css("--line-2"), panel: css("--panel"), ai: css("--k-ai"), sig: css("--signal"), sigText: css("--signal-text"), wash: css("--signal-wash"), muted: css("--muted") };
+    }
+
+    function build() {
+      const r = box.getBoundingClientRect();
+      w = Math.max(260, r.width); hgt = Math.max(240, r.height);
+      dpr = Math.min(2, window.devicePixelRatio || 1);
+      cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr);
+      colors();
+      const rand = rng(531);
+      // Page with real excerpt text, rendered offscreen and sampled into particle targets.
+      const pw = Math.min(w * 0.8, hgt * 0.66, 400);
+      const S = 2, off = document.createElement("canvas");
+      off.width = Math.ceil(w * S); off.height = Math.ceil(hgt * S);
+      const o = off.getContext("2d");
+      o.scale(S, S); o.fillStyle = "#000";
+      const pad = pw * 0.1, maxW = pw - pad * 2;
+      const fsT = clamp(pw * 0.06, 12, 22), fsB = clamp(pw * 0.034, 8, 13), lh = fsB * 1.52;
+      const serif = "Newsreader, Georgia, serif";
+      function typeset(top, draw) {
+        let y = top + pad + fsT; const rects = [];
+        o.font = `600 ${fsT}px ${serif}`; o.textAlign = "center";
+        if (draw) o.fillText("Attention Is All You Need", w / 2, y);
+        y += fsT * 0.9;
+        o.font = `400 ${fsB * 0.92}px ${serif}`;
+        if (draw) o.fillText("3.2.3  Applications of Attention in our Model", w / 2, y + fsB * 0.6);
+        y += fsB * 2.4;
+        o.textAlign = "left"; o.font = `400 ${fsB}px ${serif}`;
+        PARAS.forEach((para, n) => {
+          let line = ""; const t0 = y - fsB;
+          for (const word of para.t.split(" ")) {
+            const test = line ? line + " " + word : word;
+            if (o.measureText(test).width > maxW && line) { if (draw) o.fillText(line, pageRect.x + pad, y); y += lh; line = word; } else line = test;
+          }
+          if (draw) o.fillText(line, pageRect.x + pad, y);
+          if (CITED.has(para.id)) rects.push({ id: para.id, x: pageRect.x + pad - 6, y: t0 - 2, w: maxW + 12, h: y - t0 + fsB * 0.55 });
+          if (n < PARAS.length - 1) y += lh * 1.55;
+        });
+        return { bottom: y + fsB * 0.4 + pad, rects };
+      }
+      pageRect = { x: (w - pw) / 2, y: 0, w: pw, h: 0 };
+      const ph = Math.min(typeset(0, false).bottom, hgt * 0.96);
+      pageRect.y = (hgt - ph) / 2; pageRect.h = ph;
+      hlRects = typeset(pageRect.y, true).rects;
+      const img = o.getImageData(0, 0, off.width, off.height).data;
+      let stride = 2, pts = [];
+      for (;;) {
+        pts = [];
+        for (let py = 0; py < off.height; py += stride) for (let px = 0; px < off.width; px += stride) if (img[(py * off.width + px) * 4 + 3] > 120) pts.push(px / S, py / S);
+        if (pts.length / 2 <= 5600 || stride > 8) break;
+        stride += 1;
+      }
+      N = pts.length / 2;
+      page = new Float32Array(pts);
+      // Order particles top-to-bottom so flows keep reading order.
+      const order = [...Array(N).keys()].sort((a, b) => page[a * 2 + 1] - page[b * 2 + 1] || page[a * 2] - page[b * 2]);
+      grid = new Float32Array(N * 2); scat = new Float32Array(N * 2); cur = new Float32Array(N * 2);
+      delay = new Float32Array(N); hot = new Uint8Array(N);
+      // 16 × 16 cells = one 256-dimension vector.
+      const gsz = Math.min(w, hgt) * 0.62; cellSize = gsz / 16; gx0 = (w - gsz) / 2; gy0 = (hgt - gsz) / 2 - Math.min(w, hgt) * 0.03;
+      cells = Array.from({ length: 256 }, (_, i) => { const a = Math.sin(i * 0.37) * 0.6 + (rand() - 0.5) * 0.9; return clamp(a, -1, 1); });
+      // 38 chunk points (the paper's real chunk count); five nearest carry the real cosine scores.
+      const R = Math.min(w, hgt) * 0.4, cx = w / 2, cy = hgt / 2;
+      q = { x: cx + R * 0.06, y: cy - R * 0.04 };
+      chunks = [];
+      const topIdx = new Map(TOP.map(([c, sc], k) => [c, { sc, k }]));
+      for (let c = 0; c < 38; c++) {
+        let x, y2;
+        if (topIdx.has(c)) {
+          const { sc, k } = topIdx.get(c); const ang = -2.5 + k * 1.15; const d = R * (1 - sc) * 1.35;
+          x = q.x + Math.cos(ang) * d; y2 = q.y + Math.sin(ang) * d;
+        } else {
+          const ang = rand() * Math.PI * 2; const d = R * (0.66 + rand() * 0.34);
+          x = cx + Math.cos(ang) * d; y2 = cy + Math.sin(ang) * d * 0.92;
+        }
+        chunks.push({ x, y: y2, top: topIdx.has(c) ? topIdx.get(c) : null });
+      }
+      order.forEach((p, rank) => {
+        const cell = Math.min(255, Math.floor((rank / N) * 256));
+        const gxc = gx0 + (cell % 16 + 0.5) * cellSize, gyc = gy0 + (Math.floor(cell / 16) + 0.5) * cellSize;
+        grid[p * 2] = gxc + (rand() - 0.5) * cellSize * 0.62; grid[p * 2 + 1] = gyc + (rand() - 0.5) * cellSize * 0.62;
+        const c = Math.min(37, Math.floor((rank / N) * 38)); const ch = chunks[c];
+        const a = rand() * Math.PI * 2, rr = Math.sqrt(rand()) * (ch.top ? 7 : 5);
+        scat[p * 2] = ch.x + Math.cos(a) * rr; scat[p * 2 + 1] = ch.y + Math.sin(a) * rr;
+        hot[p] = ch.top ? 1 : 0;
+        delay[p] = (page[p * 2] / w) * 0.28 + rand() * 0.12;
+      });
+      built = true;
+    }
+
+    function frame(tt) {
+      const seg = (a, b) => clamp((tt - a) / (b - a), 0, 1);
+      let from = page, to = page, k = 0, phase = 0, mix = 0;
+      if (tt < 2600) { phase = 0; }
+      else if (tt < 4200) { from = page; to = grid; k = seg(2600, 4200); phase = 1; mix = ease(k); }
+      else if (tt < 6000) { from = to = grid; phase = 1; mix = 1; }
+      else if (tt < 7600) { from = grid; to = scat; k = seg(6000, 7600); phase = 2; mix = 1; }
+      else if (tt < 10400) { from = to = scat; phase = 2; mix = 1; }
+      else if (tt < 12000) { from = scat; to = page; k = seg(10400, 12000); phase = 3; mix = 1 - ease(k); }
+      else { phase = 3; }
+      const pageA = tt < 2600 ? 1 : tt < 3400 ? 1 - seg(2600, 3400) : tt < 11200 ? 0 : seg(11200, 12000);
+      const gridA = tt < 6000 ? seg(3500, 4300) : 1 - seg(6000, 6700);
+      const scatA = tt < 10400 ? seg(7100, 7800) : 1 - seg(10400, 11000);
+      const lineP = seg(7800, 9600);
+      const hlA = tt < 15000 ? seg(12300, 13000) : 1 - seg(15000, 15500);
+
+      for (let i = 0; i < N; i++) {
+        const j = i * 2;
+        if (from === to) { cur[j] = from[j]; cur[j + 1] = from[j + 1]; continue; }
+        const e = ease(clamp((k - delay[i]) / 0.6, 0, 1));
+        cur[j] = from[j] + (to[j] - from[j]) * e; cur[j + 1] = from[j + 1] + (to[j + 1] - from[j + 1]) * e;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, hgt);
+      // page sheet
+      if (pageA > 0) {
+        ctx.globalAlpha = pageA;
+        ctx.fillStyle = col.panel; ctx.strokeStyle = col.line; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.roundRect(pageRect.x, pageRect.y, pageRect.w, pageRect.h, 6); ctx.fill(); ctx.stroke();
+      }
+      if (hlA > 0) {
+        ctx.globalAlpha = hlA;
+        ctx.font = `600 10px ${css("--f-mono") || "monospace"}`;
+        for (const r of hlRects) {
+          ctx.fillStyle = col.wash; ctx.fillRect(r.x, r.y, r.w * clamp((tt - 12300) / 600, 0, 1), r.h);
+          ctx.fillStyle = col.sig; ctx.fillRect(r.x - 4, r.y, 2, r.h);
+          ctx.fillStyle = col.sigText; ctx.textAlign = "right"; ctx.fillText(r.id, r.x - 9, r.y + 11);
+        }
+      }
+      // vector grid
+      if (gridA > 0) {
+        ctx.fillStyle = col.ai;
+        for (let c = 0; c < 256; c++) {
+          ctx.globalAlpha = gridA * (0.06 + 0.4 * Math.abs(cells[c]));
+          ctx.fillRect(gx0 + (c % 16) * cellSize + 1, gy0 + Math.floor(c / 16) * cellSize + 1, cellSize - 2, cellSize - 2);
+        }
+        ctx.globalAlpha = gridA; ctx.fillStyle = col.muted; ctx.textAlign = "center";
+        ctx.font = `500 11px ${css("--f-mono") || "monospace"}`;
+        ctx.fillText("1 chunk → 256 numbers · Titan Text Embeddings V2", w / 2, gy0 + cellSize * 16 + 22);
+      }
+      // embedding space
+      if (scatA > 0) {
+        ctx.globalAlpha = scatA * 0.7; ctx.strokeStyle = col.line; ctx.lineWidth = 1;
+        const R = Math.min(w, hgt) * 0.4;
+        ctx.setLineDash([2, 5]);
+        for (const rr of [R * 0.45, R]) { ctx.beginPath(); ctx.arc(w / 2, hgt / 2, rr, 0, Math.PI * 2); ctx.stroke(); }
+        ctx.setLineDash([]);
+        ctx.font = `500 10.5px ${css("--f-mono") || "monospace"}`;
+        const tops = chunks.filter((c) => c.top).sort((a, b) => a.top.k - b.top.k);
+        tops.forEach((c, n) => {
+          const p = clamp(lineP * 5 - n, 0, 1); if (p <= 0) return;
+          ctx.globalAlpha = scatA; ctx.strokeStyle = col.sig; ctx.lineWidth = 1.2;
+          ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x + (c.x - q.x) * p, q.y + (c.y - q.y) * p); ctx.stroke();
+          if (p === 1) {
+            const dx = c.x - q.x, dy = c.y - q.y, L = Math.hypot(dx, dy) || 1;
+            ctx.fillStyle = col.sigText; ctx.textAlign = dx < 0 ? "right" : "left";
+            ctx.fillText(c.top.sc.toFixed(3), c.x + (dx / L) * 15, c.y + (dy / L) * 15 + 4);
+          }
+        });
+        ctx.globalAlpha = scatA; ctx.fillStyle = col.sig;
+        ctx.beginPath(); ctx.arc(q.x, q.y, 5, 0, Math.PI * 2); ctx.fill();
+        const pulse = ((tt - 7600) % 1600) / 1600;
+        ctx.globalAlpha = scatA * (1 - pulse) * 0.8; ctx.strokeStyle = col.sig;
+        ctx.beginPath(); ctx.arc(q.x, q.y, 5 + pulse * 16, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = scatA; ctx.fillStyle = col.fg; ctx.textAlign = "left";
+        ctx.font = `500 11px ${css("--f-mono") || "monospace"}`;
+        ctx.fillText("question", q.x + 10, q.y - 9);
+        ctx.fillStyle = col.muted; ctx.textAlign = "center";
+        ctx.fillText("38 chunks · ranked by cosine similarity", w / 2, hgt - 10);
+      }
+      // particles
+      const ps = 1.1;
+      const pass = (color, alpha, onlyHot) => {
+        if (alpha <= 0.01) return;
+        ctx.globalAlpha = alpha; ctx.fillStyle = color;
+        for (let i = 0; i < N; i++) { if (onlyHot && !hot[i]) continue; ctx.fillRect(cur[i * 2], cur[i * 2 + 1], ps, ps); }
+      };
+      pass(col.fg, (1 - mix) * 0.92, false);
+      pass(col.ai, mix * 0.85, false);
+      pass(col.sig, scatA * mix, true);
+      ctx.globalAlpha = 1;
+      if (phase !== lastPhase) { lastPhase = phase; phaseEls.forEach((li, n) => li.classList.toggle("is-on", n === phase)); }
+    }
+
+    function tick(now) {
+      if (!clock0) clock0 = now - START;
+      frame((now - clock0) % LOOP);
+      raf = requestAnimationFrame(tick);
+    }
+    function stop() { cancelAnimationFrame(raf); raf = 0; }
+    function sync() {
+      if (!built) return;
+      if (reduceMQ.matches) { stop(); frame(START); return; }
+      if (visible && !document.hidden) { if (!raf) { clock0 = 0; raf = requestAnimationFrame(tick); } } else stop();
+    }
+    function rebuild() { build(); if (!raf) frame(START); sync(); }
+
+    new IntersectionObserver(([e]) => { visible = e.isIntersecting; sync(); }, { threshold: 0.05 }).observe(cv);
+    document.addEventListener("visibilitychange", sync);
+    reduceMQ.addEventListener("change", sync);
+    let rT = 0;
+    new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(rebuild, 120); }).observe(box);
+    onTheme(() => { colors(); if (!raf) frame(START); });
+    (document.fonts ? document.fonts.ready : Promise.resolve()).then(rebuild);
+  }
+
+  // ── Film of the live run ───────────────────────────────────────────────────────────────
+  function film() {
+    const root = $("#film");
+    const imgs = $$(".screen img", root), chips = $$(".chap", root);
+    const title = $("#film-title"), cap = $("#film-cap"), btn = $("#film-play");
+    const CAPS = [
+      ["Library ready", "The library loads from the live API. Narration: every chunk now has a 256-d vector, indexed in 12 s, ready for questions."],
+      ["Indexing", "Re-indexing the GAN paper. DynamoDB Streams → λ embed → Titan V2, with 16 of 25 chunks embedded so far. The chunk map fills as vectors land."],
+      ["Asking", "λ answer stored the job and returned HTTP 202. The job is waiting in Amazon SQS for the worker."],
+      ["Answer", "Nova answered in 4.1 s, citing pages 1, 3 and 4. The cited passage is painted in the PDF beside the answer."],
+      ["Service card", "Every node opens a card with its real configuration. Here, the SQS answer queue with its dead-letter queue and alarm."],
+      ["Light theme", "Press T for the paper-light theme, for bright rooms and projectors."],
+      ["⌘K palette", "⌘K searches papers, questions, actions and every AWS service card."],
+    ];
+    const DUR = 6400;
+    let i = 0, playing = !reduceMQ.matches, visible = false, timer = 0;
+    root.style.setProperty("--dur", DUR + "ms");
+    const icon = (on) => on
+      ? '<rect x="3.5" y="2.5" width="3" height="11" rx="1"/><rect x="9.5" y="2.5" width="3" height="11" rx="1"/>'
+      : '<path d="M4.5 2.8l8.5 5.2-8.5 5.2z"/>';
+    function paintBtn() { btn.querySelector("svg").innerHTML = icon(playing); btn.setAttribute("aria-label", playing ? "Pause" : "Play"); }
+    function show(n) {
+      i = (n + imgs.length) % imgs.length;
+      const live = playing && visible && !reduceMQ.matches;
+      imgs.forEach((im, k) => {
+        const on = k === i;
+        im.classList.toggle("is-on", on);
+        im.classList.remove("kb");
+        if (on && live) { void im.offsetWidth; im.classList.add("kb"); }
+      });
+      const next = imgs[(i + 1) % imgs.length]; next.loading = "eager";
+      chips.forEach((c, k) => {
+        c.setAttribute("aria-current", k === i ? "true" : "false");
+        c.classList.remove("run");
+        if (k === i && live) { void c.offsetWidth; c.classList.add("run"); }
+      });
+      title.textContent = CAPS[i][0]; cap.textContent = CAPS[i][1];
+      clearTimeout(timer);
+      if (live) timer = setTimeout(() => show(i + 1), DUR);
+    }
+    chips.forEach((c, k) => {
+      c.addEventListener("click", () => show(k));
+      c.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault(); const n = (k + (e.key === "ArrowRight" ? 1 : -1) + chips.length) % chips.length;
+          chips[n].focus(); show(n);
+        }
+      });
+    });
+    btn.addEventListener("click", () => { playing = !playing; paintBtn(); show(i); });
+    new IntersectionObserver(([e]) => { const was = visible; visible = e.isIntersecting; if (was !== visible) show(i); }, { threshold: 0.4 }).observe(root);
+    reduceMQ.addEventListener("change", () => { if (reduceMQ.matches) playing = false; paintBtn(); show(i); });
+    paintBtn();
+  }
+
+  // ── Architecture + scroll story ──────────────────────────────────────────────────────────
+  const ICONS = {
+    browser: '<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M1.5 5.6h13"/><circle class="solid" cx="3.7" cy="4.05" r=".65"/><circle class="solid" cx="5.6" cy="4.05" r=".65"/>',
+    key: '<circle cx="5" cy="8" r="2.9"/><path d="M7.9 8h6.6M12.1 8v2.5M14.5 8v1.9"/>',
+    gateway: '<path d="M8 1.4l5.7 3.3v6.6L8 14.6l-5.7-3.3V4.7z"/><path d="M5.1 8h5.8M8.7 5.8L10.9 8l-2.2 2.2"/>',
+    lambda: '<path d="M4.2 2.4h2.1l5.6 11.2h-2.1"/><path d="M8.2 7.5l-3.9 6.1"/>',
+    bucket: '<ellipse cx="8" cy="4" rx="5.6" ry="1.9"/><path d="M2.4 4l1.3 8.4c.2 1.1 2.1 1.9 4.3 1.9s4.1-.8 4.3-1.9L13.6 4"/>',
+    doc: '<path d="M3.8 1.5h5.7l2.9 3v10H3.8z"/><path d="M9.5 1.5v3h2.9M5.9 8.1h4.4M5.9 10.5h4.4M5.9 12.9h2.4"/>',
+    database: '<ellipse cx="8" cy="3.6" rx="5.5" ry="2.1"/><path d="M2.5 3.6v8.8c0 1.2 2.5 2.1 5.5 2.1s5.5-.9 5.5-2.1V3.6M2.5 8c0 1.2 2.5 2.1 5.5 2.1s5.5-.9 5.5-2.1"/>',
+    sparkle: '<path d="M7.6 1.6l1.5 4.1 4.1 1.5-4.1 1.5-1.5 4.1-1.5-4.1-4.1-1.5 4.1-1.5z"/><path d="M12.7 10.9l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z"/>',
+    target: '<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3.1"/><circle class="solid" cx="8" cy="8" r="1.1"/>',
+    queue: '<rect x="1.6" y="4.4" width="3.1" height="7.2" rx="1"/><rect x="6.45" y="4.4" width="3.1" height="7.2" rx="1"/><rect x="11.3" y="4.4" width="3.1" height="7.2" rx="1"/>',
+  };
+  const KIND_LABEL = { client: "Client", network: "Networking", compute: "Compute", storage: "Storage", database: "Database", integration: "Messaging", ai: "AI / ML" };
+  const NW = 130, NH = 52, STEP = 152, X0 = 427, Y1 = 122, Y2 = 220;
+  const lx = (i) => X0 + i * STEP;
+  const NODES = [
+    { id: "browser", kind: "client", icon: "browser", x: 96, y: Y1, w: 148, title: "Browser", sub: "Folio page" },
+    { id: "signer", kind: "client", icon: "key", x: 96, y: Y2, w: 148, title: "Local signer", sub: "Python · SigV4" },
+    { id: "apigw", kind: "network", icon: "gateway", x: 278, y: 171, w: 130, h: 180, title: "API Gateway", sub: "REST · IAM auth" },
+    { id: "upload", kind: "compute", icon: "lambda", x: lx(0), y: Y1, title: "λ upload", sub: "presign PUT" },
+    { id: "s3", kind: "storage", icon: "bucket", x: lx(1), y: Y1, title: "Amazon S3", sub: "private · SSE" },
+    { id: "process", kind: "compute", icon: "lambda", x: lx(2), y: Y1, title: "λ process", sub: "S3 event" },
+    { id: "extract", kind: "ai", icon: "doc", x: lx(3), y: Y1, title: "Extract", sub: "pypdf fallback" },
+    { id: "chunks", kind: "database", icon: "database", x: lx(4), y: Y1, title: "DynamoDB", sub: "chunks table" },
+    { id: "embed", kind: "compute", icon: "lambda", x: lx(5), y: Y1, title: "λ embed", sub: "Streams" },
+    { id: "titan", kind: "ai", icon: "sparkle", x: lx(6), y: Y1, title: "Titan V2", sub: "256-d vectors" },
+    { id: "query", kind: "compute", icon: "lambda", x: lx(0), y: Y2, title: "λ query", sub: "POST /query" },
+    { id: "qtitan", kind: "ai", icon: "sparkle", x: lx(1), y: Y2, title: "Titan V2", sub: "embed question" },
+    { id: "rank", kind: "database", icon: "target", x: lx(2), y: Y2, title: "Cosine rank", sub: "exact top-k" },
+    { id: "answer", kind: "compute", icon: "lambda", x: lx(3), y: Y2, title: "λ answer", sub: "202 + job id" },
+    { id: "sqs", kind: "integration", icon: "queue", x: lx(4), y: Y2, title: "Amazon SQS", sub: "answer queue" },
+    { id: "worker", kind: "compute", icon: "lambda", x: lx(5), y: Y2, title: "λ worker", sub: "prompt + cite" },
+    { id: "nova", kind: "ai", icon: "sparkle", x: lx(6), y: Y2, title: "Nova 2 Lite", sub: "Converse" },
+  ];
+  const byId = Object.fromEntries(NODES.map((n) => [n.id, n]));
+  const nw = (n) => n.w || NW, nh = (n) => n.h || NH;
+  const EDGES = [
+    ["br-sg", "browser", "signer", "v"], ["sg-gw", "signer", "apigw", Y2],
+    ["gw-up", "apigw", "upload", Y1], ["up-s3", "upload", "s3", Y1], ["s3-pr", "s3", "process", Y1], ["pr-ex", "process", "extract", Y1],
+    ["ex-ch", "extract", "chunks", Y1], ["ch-em", "chunks", "embed", Y1], ["em-ti", "embed", "titan", Y1],
+    ["gw-q", "apigw", "query", Y2], ["q-qt", "query", "qtitan", Y2], ["qt-rk", "qtitan", "rank", Y2], ["rk-an", "rank", "answer", Y2],
+    ["an-sq", "answer", "sqs", Y2], ["sq-wk", "sqs", "worker", Y2], ["wk-nv", "worker", "nova", Y2],
+  ];
+  const NODE_INFO = {
+    browser: { title: "Folio in the browser", body: "Plain HTML, CSS and JavaScript served from 127.0.0.1. It never talks to AWS directly and holds no credentials. PDFs are drawn locally with PDF.js.", facts: [["Talks to", "127.0.0.1 only"], ["Renders", "PDF.js, vendored"], ["Writes", "same-origin checked"]] },
+    signer: { title: "Local signing server", body: "A Python standard-library server. RagClient signs every API call with AWS SigV4 using your AWS login, and streams PDF bytes straight to S3 with a presigned URL.", facts: [["Signing", "SigV4 · execute-api"], ["Bind", "localhost only"], ["Upload", "presigned S3 PUT"]] },
+    apigw: { title: "Amazon API Gateway (REST)", body: "Every route requires IAM authorisation, and a resource policy denies callers from any other AWS account. Stage-wide throttling protects the Lambdas and the bill.", facts: [["Auth", "AWS_IAM"], ["Throttle", "5 rps · burst 10"], ["Stage", "dev · REGIONAL"], ["Routes", "/upload-url /documents /query /answer"]] },
+    upload: { title: "Register the document", body: "Validates the filename and size, records the document as AWAITING_UPLOAD in DynamoDB and returns a 15-minute presigned S3 PUT, so the PDF bytes never pass through the API.", facts: [["Runtime", "Python 3.12 · 512 MB"], ["Timeout", "20 s"], ["Max PDF", "25 MiB"], ["URL lifetime", "900 s"]] },
+    s3: { title: "Amazon S3 · private document bucket", body: "Encrypted, versioned and closed to the public, with a TLS-only bucket policy. The ObjectCreated event on the exact object version starts processing.", facts: [["Encryption", "SSE-S3 (AES-256)"], ["Versioning", "enabled · 30-day expiry"], ["Public access", "fully blocked"]] },
+    process: { title: "Verify and start extraction", body: "Checks the stored version's size and %PDF header, then starts asynchronous Textract with an idempotent token. If the account returns SubscriptionRequiredException it reads the text layer with pypdf instead.", facts: [["Timeout", "300 s · 1024 MB"], ["Retries", "2 async + dead-letter queue"], ["Fallback caps", "10 MiB · 200 pages · 1M chars"]] },
+    extract: { title: "Text extraction", body: "Textract (async, SNS callback) is the primary path. This account's Free plan rejects it, so pypdf parses the text layer. Text is split into overlapping chunks that keep their page numbers.", facts: [["Primary", "Textract StartDocumentTextDetection"], ["Fallback", "pypdf text layer"], ["Chunks", "1,500 chars · 200 overlap"]] },
+    chunks: { title: "Amazon DynamoDB", body: "Three on-demand tables: documents, chunks and answer jobs. Chunks get deterministic IDs and conditional writes, so a duplicate event can never overwrite indexed vectors. The chunks table streams new items.", facts: [["Billing", "PAY_PER_REQUEST"], ["Stream", "NEW_IMAGE → λ embed"], ["Protection", "SSE + point-in-time recovery"], ["Jobs TTL", "24 h"]] },
+    embed: { title: "Embed each chunk", body: "DynamoDB Streams invokes this once per new chunk. It calls Titan, then stores the vector and increments the document's progress in one transaction. When the count is complete the document becomes READY.", facts: [["Batch size", "1 · INSERT filter"], ["Retries", "5 · bisect · DLQ"], ["Atomicity", "TransactWriteItems"]] },
+    titan: { title: "Amazon Titan Text Embeddings V2", body: "Turns each chunk into a normalised 256-dimension vector. Questions use the same model and size, which is why their cosine similarity is meaningful.", facts: [["Model", "amazon.titan-embed-text-v2:0"], ["Dimensions", "256 · normalised"]] },
+    query: { title: "Synchronous retrieval", body: "Embeds the question and ranks every chunk of the selected document. It must finish inside API Gateway's 29-second limit, so it runs with a 28-second timeout.", facts: [["Timeout", "28 s · 1024 MB"], ["Scope", "signed owner + document"], ["Limit", "2,500 chunks per search"], ["top_k", "1–10"]] },
+    qtitan: { title: "Titan V2 · question vector", body: "The question is embedded with the same model and dimensions as the chunks, with a short read timeout because a person is waiting.", facts: [["Read timeout", "12 s · 1 attempt"], ["Output", "256-d unit vector"]] },
+    rank: { title: "Exact cosine top-k", body: "A brute-force cosine comparison over the document's stored vectors, done in Lambda. No vector database: simple and auditable for a small corpus.", facts: [["Method", "cosine on unit vectors"], ["Cost", "O(chunks × 256)"], ["Returns", "text, pages, score"]] },
+    answer: { title: "Queue the answer job", body: "Generation can outlast an API request, so this writes a QUEUED job to DynamoDB, sends its ID to SQS and immediately returns HTTP 202. The browser then polls for the result.", facts: [["Response", "202 Accepted + job_id"], ["Job expiry", "24 h (TTL)"], ["Poll", "GET /answers/{job_id}"]] },
+    sqs: { title: "Amazon SQS · answer queue", body: "Decouples slow model calls from the request. A message is retried up to three times, then moves to a dead-letter queue watched by a CloudWatch alarm.", facts: [["Visibility", "1,800 s"], ["maxReceiveCount", "3 → answer-failures DLQ"], ["Alarm", "DLQ messages > 0"]] },
+    worker: { title: "Grounded generation worker", body: "Leases the job, retrieves trusted passages from DynamoDB itself (it never trusts text sent by a client), builds an evidence-only prompt and stores the cited answer with source pages.", facts: [["Timeout", "300 s · 1024 MB"], ["Lease", "330 s"], ["Prompt", "cite [S1]…, abstain without evidence"]] },
+    nova: { title: "Amazon Nova 2 Lite", body: "Called through Bedrock's Converse API using the US cross-region inference profile. It sees only the retrieved excerpts and is told to treat them as untrusted data.", facts: [["Model", "us.amazon.nova-2-lite-v1:0"], ["API", "Converse"], ["Max output", "4,096 tokens"]] },
+  };
+  const STEPS = [
+    { lane: "ingest", title: "Upload without the API in the way", body: "λ upload checks the file and returns a presigned URL valid for 15 minutes. The local signer then PUTs the PDF straight into the private S3 bucket.", stat: "2.7 s", statLabel: "to put the 530 KB GAN paper into S3", nodes: ["browser", "signer", "apigw", "upload", "s3"], edges: ["br-sg", "sg-gw", "gw-up", "arc"] },
+    { lane: "ingest", title: "Extract the text layer", body: "The S3 ObjectCreated event starts λ process, which checks the %PDF header. Textract is the primary path, but this account's Free plan rejects it, so pypdf reads the text layer.", stat: "pypdf", statLabel: "Textract gated: SubscriptionRequiredException", nodes: ["s3", "process", "extract"], edges: ["s3-pr", "pr-ex"] },
+    { lane: "ingest", title: "Split into chunks that remember their page", body: "Text is cut into 1,500-character chunks with 200 characters of overlap. Each chunk keeps its page numbers and gets a deterministic ID, so a repeated event cannot overwrite it.", stat: "25", statLabel: "chunks from the 9-page GAN paper", nodes: ["extract", "chunks"], edges: ["ex-ch"] },
+    { lane: "ingest", title: "Embed every chunk", body: "DynamoDB Streams calls λ embed once per new chunk. Titan Text Embeddings V2 returns a 256-dimension vector, saved in the same transaction as the progress count.", stat: "12 s", statLabel: "until all 25 vectors were stored and the paper was READY", nodes: ["chunks", "embed", "titan"], edges: ["ch-em", "em-ti"] },
+    { lane: "ask", title: "Rank by meaning", body: "λ query embeds the question with the same model and compares it with every chunk of the paper by cosine similarity. No vector database, just an exact top-k.", stat: "2.31 s", statLabel: "to retrieve; best match scored 0.692", nodes: ["browser", "signer", "apigw", "query", "qtitan", "rank"], edges: ["br-sg", "sg-gw", "gw-q", "q-qt", "qt-rk"] },
+    { lane: "ask", title: "Queue the slow part", body: "λ answer writes a job to DynamoDB, sends its ID to SQS and returns HTTP 202 straight away. A failed job retries three times, then lands in a dead-letter queue with an alarm.", stat: "4.03 s", statLabel: "from queued to picked up by the worker", nodes: ["answer", "sqs"], edges: ["rk-an", "an-sq"] },
+    { lane: "ask", title: "Generate from evidence only", body: "λ worker re-reads the passages from DynamoDB and never trusts text sent by the client. Nova 2 Lite must cite them as [S1] to [S5], or say the paper does not cover the question.", stat: "1.00 s", statLabel: "for Nova 2 Lite to write the cited answer", nodes: ["worker", "nova"], edges: ["sq-wk", "wk-nv"] },
+    { lane: "ask", title: "Show the passage", body: "The browser polls until the job is done. Folio then opens the cited page in PDF.js and paints the exact passage by matching the chunk text against the page's text layer.", stat: "7.34 s", statLabel: "from question to highlighted passage", nodes: ["browser", "signer", "apigw"], edges: ["br-sg", "sg-gw"] },
+  ];
+
+  function arch() {
+    const host = $("#arch");
+    const svg = s("svg", { viewBox: "0 0 1440 300", role: "img", "aria-label": "Folio architecture. On your Mac, the browser talks to a local signer. In the AWS rag-pdf stack, API Gateway feeds two lanes. Ingest: λ upload, Amazon S3, λ process, Extract, DynamoDB, λ embed, Titan V2. Ask: λ query, Titan V2, cosine rank, λ answer, Amazon SQS, λ worker, Nova 2 Lite. PDF bytes go from the signer straight to S3 with a presigned PUT." });
+    const defs = s("defs");
+    for (const [id, cls] of [["ah", "ah"], ["ah-on", "ah-on"]]) {
+      defs.append(s("marker", { id, class: cls, viewBox: "0 0 8 8", refX: "7", refY: "4", markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, s("path", { d: "M0 0.5L7.5 4L0 7.5z" })));
+    }
+    svg.append(defs);
+    svg.append(s("rect", { class: "grp", x: 10, y: 56, width: 174, height: 232, rx: 14 }));
+    svg.append(s("rect", { class: "grp", x: 200, y: 56, width: 1230, height: 232, rx: 14 }));
+    svg.append(s("text", { class: "grp-label", x: 24, y: 278, text: "YOUR MAC · 127.0.0.1" }));
+    svg.append(s("text", { class: "grp-label", x: 214, y: 278, text: "AWS CLOUD · rag-pdf STACK · us-east-1" }));
+    svg.append(s("text", { class: "lane-label", x: 362, y: 87, text: "INGEST · once per paper" }));
+    svg.append(s("text", { class: "lane-label", x: 362, y: 185, text: "ASK · once per question" }));
+    const edgeEls = {};
+    for (const [id, a, b, mode] of EDGES) {
+      const A = byId[a], B = byId[b];
+      const d = mode === "v" ? `M${A.x} ${A.y + nh(A) / 2} V${B.y - nh(B) / 2 - 1}` : `M${A.x + nw(A) / 2} ${mode} H${B.x - nw(B) / 2 - 1}`;
+      const p = s("path", { class: "e", d, "marker-end": "url(#ah)" });
+      edgeEls[id] = p; svg.append(p);
+    }
+    const S3 = byId.s3;
+    const arc = s("path", { class: "e", d: `M170 236 H180 Q192 236 192 224 V48 Q192 36 204 36 H${S3.x - 12} Q${S3.x} 36 ${S3.x} 48 V${S3.y - NH / 2 - 1}`, "marker-end": "url(#ah)" });
+    edgeEls.arc = arc; svg.append(arc);
+    const arcLabel = s("text", { class: "edge-label", x: (204 + S3.x) / 2, y: 28, "text-anchor": "middle", text: "presigned PUT · PDF bytes skip the API" });
+    svg.append(arcLabel);
+    const nodeEls = {};
+    for (const n of NODES) {
+      const W = nw(n), H = nh(n), x0 = n.x - W / 2, y0 = n.y - H / 2;
+      const tall = H > NH;
+      const ty = tall ? y0 + 14 : n.y - 13;
+      const g = s("g", { class: "node", tabindex: "0", role: "button", "data-id": n.id, "aria-label": `${n.title}: details` });
+      g.append(s("rect", { class: "n-box", x: x0, y: y0, width: W, height: H, rx: 10 }));
+      g.append(s("rect", { x: x0 + 10, y: ty, width: 26, height: 26, rx: 7, fill: `var(--k-${n.kind})`, "fill-opacity": "0.16" }));
+      const ic = s("g", { class: "n-icon", transform: `translate(${x0 + 15} ${ty + 5})`, style: `color: var(--k-${n.kind})` });
+      ic.innerHTML = ICONS[n.icon];
+      g.append(ic);
+      const tx = x0 + 44;
+      g.append(s("text", { class: "n-title", x: tx, y: tall ? y0 + 26 : n.y - 2, text: n.title }));
+      g.append(s("text", { class: "n-sub", x: tx, y: tall ? y0 + 40 : n.y + 13, text: n.sub }));
+      if (n.id === "apigw") {
+        ["AWS_IAM on", "every route", "", "throttle", "5 rps · burst 10"].forEach((t, k) => t && g.append(s("text", { class: "n-mono", x: x0 + 12, y: y0 + 86 + k * 15, text: t })));
+      }
+      nodeEls[n.id] = g; svg.append(g);
+    }
+    host.append(svg);
+
+    // service card
+    const card = $("#ncard"), sticky = $("#arch-sticky");
+    let selected = null;
+    function closeCard() { card.hidden = true; if (selected) nodeEls[selected].classList.remove("is-sel"); selected = null; }
+    function openCard(id) {
+      const n = byId[id], info = NODE_INFO[id];
+      if (selected) nodeEls[selected].classList.remove("is-sel");
+      selected = id; nodeEls[id].classList.add("is-sel");
+      $("#ncard-kind").replaceChildren(h("i", { style: `background: var(--k-${n.kind})` }), KIND_LABEL[n.kind]);
+      $("#ncard-title").textContent = info.title;
+      $("#ncard-body").textContent = info.body;
+      $("#ncard-facts").replaceChildren(...info.facts.flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]));
+      card.hidden = false;
+      const sr = sticky.getBoundingClientRect(), nr = nodeEls[id].getBoundingClientRect();
+      const cw = card.offsetWidth;
+      const left = Math.max(8, Math.min(sr.width - cw - 8, nr.left - sr.left + nr.width / 2 - cw / 2));
+      card.style.left = left + "px"; card.style.top = (nr.bottom - sr.top + 10) + "px";
+    }
+    for (const n of NODES) {
+      const g = nodeEls[n.id];
+      g.addEventListener("click", (e) => { e.stopPropagation(); selected === n.id ? closeCard() : openCard(n.id); });
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selected === n.id ? closeCard() : openCard(n.id); } });
+    }
+    $("#ncard-x").addEventListener("click", () => { const back = selected; closeCard(); if (back) nodeEls[back].focus(); });
+    document.addEventListener("click", (e) => { if (!card.hidden && !card.contains(e.target)) closeCard(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !card.hidden) { const back = selected; closeCard(); if (back) nodeEls[back].focus(); } });
+    $(".arch-scroll").addEventListener("scroll", () => { if (!card.hidden) closeCard(); }, { passive: true });
+
+    // steps
+    const stepsHost = $("#steps");
+    const laneHead = { ingest: ["Indexing a paper", "Generative Adversarial Networks · 28 Nov"], ask: ["Asking a question", "Attention Is All You Need · 28 Nov"] };
+    let lastLane = "";
+    const stepEls = STEPS.map((st, k) => {
+      if (st.lane !== lastLane) {
+        lastLane = st.lane;
+        stepsHost.append(h("div", { class: "lane-head" }, h("h3", { text: laneHead[st.lane][0] }), h("span", { text: laneHead[st.lane][1] })));
+      }
+      const row = h("article", { class: "step", "data-k": k },
+        h("div", { class: "step-n", text: String(k + 1).padStart(2, "0") }),
+        h("div", {}, h("h4", { text: st.title }), h("p", { text: st.body })),
+        h("div", { class: "step-stat" }, h("b", { text: st.stat }), h("span", { text: st.statLabel })));
+      stepsHost.append(row);
+      return row;
+    });
+    let active = -1;
+    function light(k) {
+      if (k === active) return;
+      active = k;
+      const st = STEPS[k] || { nodes: [], edges: [] };
+      stepEls.forEach((el, n) => el.classList.toggle("is-on", n === k));
+      for (const [id, g] of Object.entries(nodeEls)) g.classList.toggle("is-on", st.nodes.includes(id));
+      for (const [id, p] of Object.entries(edgeEls)) {
+        const on = st.edges.includes(id);
+        p.classList.toggle("is-on", on); p.setAttribute("marker-end", on ? "url(#ah-on)" : "url(#ah)");
+      }
+      arcLabel.classList.toggle("is-on", st.edges.includes("arc"));
+    }
+    const tracking = matchMedia("(min-width: 901px) and (min-height: 700px)");
+    let io = null;
+    function setupTracking() {
+      if (io) { io.disconnect(); io = null; }
+      stepsHost.classList.toggle("is-tracking", tracking.matches);
+      if (!tracking.matches) { light(-1); return; }
+      io = new IntersectionObserver((entries) => {
+        for (const e of entries) if (e.isIntersecting) light(Number(e.target.dataset.k));
+      }, { rootMargin: "-58% 0px -38% 0px" });
+      stepEls.forEach((el) => io.observe(el));
+    }
+    tracking.addEventListener("change", setupTracking);
+    setupTracking();
+  }
+
+  // ── One answer, taken apart ──────────────────────────────────────────────────────────────
+  function answer() {
+    $("#ans-q").textContent = RUN.question;
+    const body = $("#ans-body");
+    const cited = new Set(RUN.answer.match(/\[S\d\]/g).map((m) => m.slice(1, -1)));
+    const rows = {};
+    function inline(text, into) {
+      const parts = text.split(/(\*\*[^*]+\*\*|\[S\d\])/g);
+      for (const part of parts) {
+        if (!part) continue;
+        if (/^\*\*.+\*\*$/.test(part)) into.append(h("strong", { text: part.slice(2, -2) }));
+        else if (/^\[S\d\]$/.test(part)) {
+          const id = part.slice(1, -1);
+          const b = h("button", { class: "cite", type: "button", text: id, "aria-label": `Show source ${id}` });
+          b.addEventListener("click", () => focusSource(id));
+          into.append(b);
+        } else into.append(document.createTextNode(part));
+      }
+    }
+    let list = null;
+    for (const raw of RUN.answer.split("\n")) {
+      const line = raw.replace(/\s+$/, "");
+      if (!line.trim()) { list = null; continue; }
+      const m = line.match(/^(\s*)- (.*)$/);
+      if (m) {
+        if (!list) { list = h("ul"); body.append(list); }
+        const li = h("li", m[1].length ? { class: "sub" } : {});
+        inline(m[2], li); list.append(li);
+      } else { list = null; const p = h("p"); inline(line, p); body.append(p); }
+    }
+    $("#ans-meta").append(
+      h("span", { text: "model " + RUN.modelId }),
+      h("span", { text: "job " + RUN.jobId.slice(0, 8) + "…" }),
+      h("span", { text: `cites ${[...cited].sort().join(", ")} of S1–S5` }));
+
+    const T = RUN.timings;
+    const parts = [["Retrieve", T.retrieve, "--k-database", "embed the question, cosine rank"], ["Queue", T.queue, "--k-integration", "waiting in SQS until the worker starts"], ["Generate", T.generate, "--k-ai", "Nova 2 Lite writes the answer"]];
+    const tbar = $("#tbar");
+    tbar.setAttribute("aria-label", parts.map(([n, v]) => `${n} ${(v / 1000).toFixed(2)} s`).join(", ") + `, total ${(T.total / 1000).toFixed(2)} s`);
+    const tl = $("#tlegend");
+    for (const [name, v, tok, what] of parts) {
+      tbar.append(h("i", { style: `width:${(v / T.total) * 100}%; background: var(${tok})`, title: `${name} ${(v / 1000).toFixed(2)} s` }));
+      tl.append(h("li", {}, h("i", { style: `background: var(${tok})` }), h("span", {}, h("strong", { text: name + " " }), what), h("b", { text: (v / 1000).toFixed(2) + " s" })));
+    }
+    tl.append(h("li", { class: "total" }, h("span"), h("span", { text: "Question to cited answer" }), h("b", { text: (T.total / 1000).toFixed(2) + " s" })));
+
+    const ranked = $("#ranked");
+    RUN.ranked.forEach(([pg, score, chunk], n) => {
+      const src = RUN.sources[n];
+      const isSent = !!src, isCited = isSent && cited.has(src.id);
+      const li = h("li", { class: "rk" + (isSent ? " is-sent" : " is-out") + (isCited ? " is-cited" : "") });
+      const idEl = h("span", { class: "rk-id" }, isSent ? h("em", { text: src.id + " " }) : null, `p.${pg}`);
+      const bar = h("span", { class: "rk-bar" }, h("i", { style: `width:${(score / 0.75) * 100}%` }));
+      const sc = h("span", { class: "rk-score", text: score.toFixed(3) });
+      if (isSent) {
+        const btn = h("button", { class: "rk-row", type: "button", "aria-expanded": "false", "aria-label": `${src.id}, page ${pg}, chunk ${chunk}, score ${score.toFixed(3)}, ${isCited ? "cited" : "not cited"}` }, idEl, bar, sc);
+        const ex = h("p", { class: "rk-ex", hidden: "" });
+        ex.append(document.createTextNode("“" + src.text + "”"));
+        ex.append(h("span", { class: "rk-tag", text: isCited ? "CITED" : "NOT CITED" }));
+        btn.addEventListener("click", () => { const open = ex.hidden; ex.hidden = !open; btn.setAttribute("aria-expanded", String(open)); });
+        li.append(btn, ex);
+        rows[src.id] = { li, btn, ex };
+      } else {
+        li.append(h("div", { class: "rk-row", "aria-label": `page ${pg}, chunk ${chunk}, score ${score.toFixed(3)}, retrieved but not sent` }, idEl, bar, sc));
+      }
+      ranked.append(li);
+    });
+    // Cited sources open by default so the evidence is readable at rest.
+    for (const id of cited) { const r = rows[id]; if (r) { r.ex.hidden = false; r.btn.setAttribute("aria-expanded", "true"); } }
+    function focusSource(id) {
+      const r = rows[id]; if (!r) return;
+      r.ex.hidden = false; r.btn.setAttribute("aria-expanded", "true");
+      r.li.scrollIntoView({ block: "nearest", behavior: reduceMQ.matches ? "auto" : "smooth" });
+      r.li.classList.remove("flash"); void r.li.offsetWidth; r.li.classList.add("flash");
+      setTimeout(() => r.li.classList.remove("flash"), 1400);
+      r.btn.focus({ preventScroll: true });
+    }
+  }
+
+  // ── Numbers ──────────────────────────────────────────────────────────────────────────────
+  function numbers() {
+    const PAPERS = [
+      ["A Survey of Large Language Models", "Survey", 144, 719, "--k-compute"],
+      ["BERT: Pre-training of Deep Bidirectional Transformers", "BERT", 16, 54, "--k-database"],
+      ["Deep Residual Learning for Image Recognition", "ResNet", 12, 52, "--k-network"],
+      ["Attention Is All You Need", "Attention", 15, 38, "--k-ai"],
+      ["Generative Adversarial Networks", "GAN", 9, 25, "--k-integration"],
+    ];
+    const total = PAPERS.reduce((a, p) => a + p[3], 0);
+    const bar = $("#corpus-bar"), list = $("#papers");
+    for (const [title, short, pages, n, tok] of PAPERS) {
+      const pct = (n / total) * 100;
+      bar.append(h("i", { style: `width:${pct}%; background: var(${tok})`, title: `${short}: ${n} chunks`, text: pct > 4 ? `${short} ${n}` : "" }));
+      list.append(h("li", {}, h("i", { class: "sw", style: `background: var(${tok})` }), h("b", { text: title }), h("span", { text: `${pages} pages · ${n} chunks` })));
+    }
+    // Count up figures as they scroll in; the final values are already in the HTML.
+    if (reduceMQ.matches) return;
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        const el = e.target, end = Number(el.dataset.count), t0 = performance.now(), dur = 900;
+        const step = (now) => { const t = Math.min(1, (now - t0) / dur); el.textContent = Math.round(end * (1 - Math.pow(1 - t, 3))); if (t < 1) requestAnimationFrame(step); };
+        requestAnimationFrame(step);
+      }
+    }, { threshold: 0.6 });
+    $$("[data-count]").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.top > innerHeight) io.observe(el);
+    });
+  }
+
+  // ── Decisions ────────────────────────────────────────────────────────────────────────────
+  function decisions() {
+    const D = [
+      ["network", "API Gateway", "Every route needs IAM", "Calls are signed with SigV4 and a resource policy refuses other AWS accounts. Stage throttling caps traffic at 5 requests a second, burst 10."],
+      ["storage", "Amazon S3", "PDF bytes skip the API", "A 15-minute presigned PUT sends the file straight to an encrypted, versioned, private bucket. API Gateway never carries the 25 MiB payload."],
+      ["database", "DynamoDB Streams", "Events instead of polling", "Each new chunk fires λ embed through the table's stream. The vector and the progress count are written in one transaction, so progress is never wrong."],
+      ["integration", "Amazon SQS", "Slow work goes through a queue", "Answers return HTTP 202 with a job ID. SQS retries a failed job three times, then parks it in a dead-letter queue that raises a CloudWatch alarm."],
+      ["ai", "Textract → pypdf", "Honest about OCR", "Textract is wired up but gated on this account with SubscriptionRequiredException. pypdf reads the text layer instead, and the interface labels the gate."],
+      ["database", "Cosine in Lambda", "No vector database yet", "An exact cosine top-k over at most 2,500 chunks is easy to audit and fast enough here. An index can wait until measurements call for one."],
+      ["ai", "Nova 2 Lite", "Grounded or silent", "The worker re-reads passages from DynamoDB and tells the model to treat them as untrusted data. It must cite [S#] or decline. An off-topic question was declined in the live test."],
+      ["client", "Local signer", "Credentials stay off the page", "The page only talks to 127.0.0.1. A standard-library Python server holds the AWS login, signs requests and checks same-origin on every write."],
+    ];
+    const host = $("#dgrid");
+    for (const [kind, svc, title, body] of D) {
+      host.append(h("article", { class: "dec" },
+        h("div", { class: "dec-k" }, h("i", { style: `background: var(--k-${kind})` }), svc),
+        h("h3", { text: title }), h("p", { text: body })));
+    }
+  }
+
+  // ── Small things ─────────────────────────────────────────────────────────────────────────
+  function copyButtons() {
+    $$(".copy").forEach((b) => b.addEventListener("click", () => {
+      const pre = document.getElementById(b.dataset.copy);
+      const done = () => { b.classList.add("ok"); setTimeout(() => b.classList.remove("ok"), 1400); };
+      const select = () => { const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); };
+      try { navigator.clipboard.writeText(pre.textContent).then(done, select); } catch (_) { select(); }
+    }));
+  }
+  function navSpy() {
+    const links = new Map($$(".nav-links a").map((a) => [a.getAttribute("href").slice(1), a]));
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) links.forEach((a, id) => a.classList.toggle("is-current", id === e.target.id));
+    }, { rootMargin: "-45% 0px -50% 0px" });
+    links.forEach((_, id) => { const sec = document.getElementById(id); if (sec) io.observe(sec); });
+  }
+
+  for (const fn of [hero, film, arch, answer, numbers, decisions, copyButtons, navSpy]) {
+    try { fn(); } catch (err) { console.error(fn.name, err); }
+  }
+})();
+</script>
