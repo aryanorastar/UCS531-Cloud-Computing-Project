@@ -1241,12 +1241,26 @@ function updateSend() {
   els.send.disabled = els.question.disabled || !els.question.value.trim() || state.asking;
 }
 
+// Scroll one container to show `el`. scrollIntoView would also scroll every ancestor, including the page.
+function revealIn(container, el, block = "nearest", smooth = true) {
+  if (!container || !el) return;
+  const box = container.getBoundingClientRect(), r = el.getBoundingClientRect();
+  let top = container.scrollTop;
+  if (block === "start") top += r.top - box.top - 8;
+  else if (block === "end") top += r.bottom - box.bottom + 8;
+  else if (r.top < box.top) top += r.top - box.top - 8;
+  else if (r.bottom > box.bottom) top += r.bottom - box.bottom + 8;
+  else return;
+  const instant = !smooth || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  container.scrollTo({ top: Math.max(0, top), behavior: instant ? "auto" : "smooth" });
+}
+
 function renderThread() {
   const turns = state.turns.get(state.current) || [];
   els.thread.replaceChildren(els.threadEmpty);
   els.threadEmpty.hidden = turns.length > 0;
   for (const turn of turns) { turn.el = buildTurn(turn); els.thread.append(turn.el); paintTurn(turn, { animate: false }); }
-  turns.at(-1)?.el.scrollIntoView({ block: "start" });
+  revealIn(els.thread, turns.at(-1)?.el, "start", false);
   updateConsoleStats();
 }
 
@@ -1446,7 +1460,7 @@ function citeChip(id, turn) {
     const card = turn.el?.querySelector(`.source[data-source="${id}"]`);
     if (card) {
       card.open = true; card.classList.remove("is-flash"); void card.offsetWidth; card.classList.add("is-flash");
-      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      revealIn(els.thread, card, "nearest");
       setTimeout(() => card.classList.remove("is-flash"), 1800);
     }
   });
@@ -1494,7 +1508,7 @@ async function ask(rawQuestion) {
   turn.el = buildTurn(turn);
   els.thread.append(turn.el);
   paintTurn(turn);
-  turn.el.scrollIntoView({ block: "end", behavior: "smooth" });
+  revealIn(els.thread, turn.el, "end");
   renderTopology();
   narrate(["Signing ", { b: "POST /query" }, ". ", { b: "λ query" }, " embeds the question with Titan and scores ", { b: `${total ?? "all"} chunks` }, " by cosine similarity."]);
   const started = performance.now();
@@ -1578,7 +1592,7 @@ async function ask(rawQuestion) {
     if (visible()) {
       const first = (turn.sources || []).find((s) => s.source_id === citedIds(turn)[0]);
       if (first?.pages?.[0]) goToPage(first.pages[0], { excerpt: first.excerpt, label: first.source_id });
-      turn.el.scrollIntoView({ block: "start", behavior: "smooth" });
+      revealIn(els.thread, turn.el, "start");
     }
   }
 }
@@ -1635,7 +1649,7 @@ function highlightPalette() {
   els.paletteList.querySelectorAll(".palette-item").forEach((node) => {
     const on = Number(node.dataset.index) === palette.active;
     node.classList.toggle("is-active", on); node.setAttribute("aria-selected", String(on));
-    if (on) node.scrollIntoView({ block: "nearest" });
+    if (on) revealIn(els.paletteList, node, "nearest", false);
   });
 }
 let paletteReturn = null;
