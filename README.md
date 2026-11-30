@@ -16,7 +16,13 @@ aws login --profile ucs531-demo --region us-east-1
   --api-url https://p6i206cbk1.execute-api.us-east-1.amazonaws.com/dev
 ```
 
-Open <http://127.0.0.1:8080>. Set up `.venv` first with [Quick start](#quick-start). The server calls the live stack, so indexing and answers use (cheap) billable AWS services. Stop it with Ctrl+C.
+Open <http://127.0.0.1:8080>. Set up `.venv` first with [Quick start](#quick-start).
+
+To show the work happening on AWS, stream every Lambda invocation live from CloudWatch in a second terminal, then use Folio:
+
+```sh
+.venv/bin/python -m scripts.live_logs --profile ucs531-demo
+``` The server calls the live stack, so indexing and answers use (cheap) billable AWS services. Stop it with Ctrl+C.
 
 ## What the interface shows
 
