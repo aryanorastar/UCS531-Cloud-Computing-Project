@@ -19,11 +19,25 @@ class FakeCloudFormation:
 
     def paginate(self, StackName):
         assert StackName == "rag-pdf"
-        yield {"StackResourceSummaries": [
-            {"ResourceType": "AWS::Lambda::Function", "LogicalResourceId": "HandleQuery", "PhysicalResourceId": "rag-pdf-HandleQuery-abc"},
-            {"ResourceType": "AWS::S3::Bucket", "LogicalResourceId": "DocumentsBucket", "PhysicalResourceId": "bucket"},
-            {"ResourceType": "AWS::Lambda::Function", "LogicalResourceId": "Other", "PhysicalResourceId": "rag-pdf-Other-x"},
-        ]}
+        yield {
+            "StackResourceSummaries": [
+                {
+                    "ResourceType": "AWS::Lambda::Function",
+                    "LogicalResourceId": "HandleQuery",
+                    "PhysicalResourceId": "rag-pdf-HandleQuery-abc",
+                },
+                {
+                    "ResourceType": "AWS::S3::Bucket",
+                    "LogicalResourceId": "DocumentsBucket",
+                    "PhysicalResourceId": "bucket",
+                },
+                {
+                    "ResourceType": "AWS::Lambda::Function",
+                    "LogicalResourceId": "Other",
+                    "PhysicalResourceId": "rag-pdf-Other-x",
+                },
+            ]
+        }
 
 
 def test_function_log_groups_labels_only_lambdas():

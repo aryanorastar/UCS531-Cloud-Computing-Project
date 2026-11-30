@@ -1,6 +1,6 @@
 """Stream the stack's Lambda logs live from CloudWatch, so you can watch AWS do the work while you use Folio.
 
-    .venv/bin/python -m scripts.live_logs --profile ucs531-demo
+.venv/bin/python -m scripts.live_logs --profile ucs531-demo
 """
 
 import argparse
