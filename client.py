@@ -50,9 +50,11 @@ class RagClient:
         except ValueError as error:
             raise RuntimeError(f"API returned non-JSON data (HTTP {result.status_code}).") from error
         if not result.ok:
-            raise RuntimeError(
-                f"API request failed (HTTP {result.status_code}): {data.get('error', data.get('message', 'unknown error'))}"
-            )
+            # API Gateway's own denials use "Message"; the Lambdas use "error".
+            detail = data.get("error") or data.get("message") or data.get("Message") or "unknown error"
+            if result.status_code == 403:
+                detail += " (only AWS identities from the account that owns the stack may call this API)"
+            raise RuntimeError(f"API request failed (HTTP {result.status_code}): {detail}")
         return data
 
     def upload(self, file_path):

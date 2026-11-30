@@ -18,6 +18,8 @@ aws login --profile ucs531-demo --region us-east-1
 
 Open <http://127.0.0.1:8080>. Set up `.venv` first with [Quick start](#quick-start).
 
+On a teammate's laptop, their own AWS login gets **HTTP 403**: the API only accepts identities from the AWS account that owns the stack. Give them an IAM user in that account whose only permission is `execute-api:Invoke` on this API, put its access key in `~/.aws/credentials` under `[ucs531-teammate]`, and start the server with `--profile ucs531-teammate` instead (no `aws login` needed). Papers they index belong to that user, so their library starts empty.
+
 To show the work happening on AWS, stream every Lambda invocation live from CloudWatch in a second terminal, then use Folio:
 
 ```sh
