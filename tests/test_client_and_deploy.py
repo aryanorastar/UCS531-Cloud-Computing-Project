@@ -35,6 +35,17 @@ def test_unconfigured_url_and_credentials_stop():
     session.client.assert_not_called()
 
 
+def test_api_gateway_denial_message_is_shown(aws):
+    client = RagClient("https://example.execute-api.us-east-1.amazonaws.com/dev")
+    denied = Mock(ok=False, status_code=403)
+    denied.json.return_value = {
+        "Message": "User: arn:aws:iam::111122223333:user/x is not authorized to access this resource with an explicit deny"
+    }
+    client.http.request = Mock(return_value=denied)
+    with pytest.raises(RuntimeError, match="explicit deny .*account that owns the stack"):
+        client.request("POST", "/upload-url")
+
+
 def test_client_polls_ready_and_answer(aws):
     client = RagClient("https://example.execute-api.us-east-1.amazonaws.com/dev")
     client.request = Mock(side_effect=[{"status": "EMBEDDING"}, {"status": "READY"}])
